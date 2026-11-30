@@ -158,7 +158,7 @@ describe('Test esi-document', () => {
         const result = await ProcessHtml(html);
 
         // then
-        expect(result).toMatch('\n<div>\n    <!--esi:remove-->\n</div>');
+        expect(result).toMatch('\n<div>\n    \n</div>');
     });
 
     test('Multiple Esi:remove', async () => {
@@ -177,7 +177,8 @@ describe('Test esi-document', () => {
         const result = await ProcessHtml(html);
 
         // then
-        expect(result).toMatch('\n<div>\n    <!--esi:remove-->\n    <!--esi:remove-->\n</div>');
+        expect(result).not.toContain('<!--esi:remove-->');
+        expect(result).not.toContain('Whatever!');
     });
 
     test('Esi:comment', async () => {
@@ -193,7 +194,19 @@ describe('Test esi-document', () => {
         const result = await ProcessHtml(html);
 
         // then
-        expect(result).toMatch('\n<div>\n    <!--esi:comment-->\n</div>');
+        expect(result).toMatch('\n<div>\n    \n</div>');
+    });
+
+    test('ESI elements are recognized by namespace, not only by prefix', async () => {
+        const html = '<root xmlns:e="http://www.edge-delivery.org/esi/1.0"><e:comment text="hidden"/></root>';
+
+        await expect(ProcessHtml(html)).resolves.toBe('<root xmlns:e="http://www.edge-delivery.org/esi/1.0"></root>');
+    });
+
+    test('Elements in a different namespace are not processed as ESI', async () => {
+        const html = '<root xmlns:e="urn:example"><e:comment text="visible"/></root>';
+
+        await expect(ProcessHtml(html)).resolves.toBe('<root xmlns:e="urn:example"><e:comment text="visible"></e:comment></root>');
     });
 
     test('Multiple Esi:comment', async () => {
@@ -212,7 +225,8 @@ describe('Test esi-document', () => {
         const result = await ProcessHtml(html);
 
         // then
-        expect(result).toMatch('\n<div>\n    <!--esi:comment-->\n    <!--esi:comment-->\n</div>');
+        expect(result).not.toContain('<!--esi:comment-->');
+        expect(result).not.toContain('Whatever!');
     });
 
     test('Esi:rwp', async () => {
@@ -304,7 +318,8 @@ describe('Test esi-document', () => {
         const result = await ProcessHtml(html);
 
         // then
-        expect(result).toMatch('\n<div>\n    <!--esi:choose without match-->\n</div>');
+        expect(result).not.toContain('<!--esi:choose without match-->');
+        expect(result).not.toContain('<p>included</p>');
     });
 
     test('Multiple Esi:choose', async () => {
@@ -361,7 +376,8 @@ describe('Test esi-document', () => {
         const result = await ProcessHtml(html);
 
         // then
-        expect(result).toMatch('\n<div>\n    <!--esi:choose without match-->\n</div>');
+        expect(result).not.toContain('<!--esi:choose without match-->');
+        expect(result).not.toContain('<p>included</p>');
     });
 
     test('Esi:try should render attempt when present', async () => {
@@ -385,7 +401,7 @@ describe('Test esi-document', () => {
         expect(result).toMatch('\n<div>\n    \n            <p>attempt</p>\n        \n</div>');
     });
 
-    test('Esi:try should render except when attempt is missing', async () => {
+    test('Esi:try with a missing attempt should be discarded', async () => {
         // given
         const html = `
 <div>
@@ -400,7 +416,7 @@ describe('Test esi-document', () => {
         const result = await ProcessHtml(html);
 
         // then
-        expect(result).toMatch('\n<div>\n    \n            <p>except</p>\n        \n</div>');
+        expect(result).not.toContain('<p>except</p>');
     });
 
     test('Esi:try should render except when attempt include fails', async () => {
@@ -429,7 +445,16 @@ describe('Test esi-document', () => {
         expect(result).not.toContain('esi:include without content');
     });
 
-    test('Esi:try should render comment without attempt/except content', async () => {
+    test('Esi:try should not render except for a successful empty include', async () => {
+        const url = 'http://www.try-empty.se';
+        nock(url).get('/').reply(200, '');
+        const html = `<esi:try><esi:attempt><esi:include src="${url}"/></esi:attempt>`
+            + '<esi:except><p>except</p></esi:except></esi:try>';
+
+        await expect(ProcessHtml(html)).resolves.toBe('');
+    });
+
+    test('Esi:try without required attempt and except should be discarded', async () => {
         // given
         const html = '<esi:try></esi:try>';
 
@@ -437,7 +462,7 @@ describe('Test esi-document', () => {
         const result = await ProcessHtml(html);
 
         // then
-        expect(result).toEqual('<!--esi:try without content-->');
+        expect(result).toEqual('');
     });
 
     test('XmlMode should support false', async () => {
@@ -479,7 +504,7 @@ describe('Test esi-document', () => {
     });
 
 
-  test('Esi:include should handle HTTP errors', async () => {
+  test('Esi:include should propagate HTTP errors when no alt or continue behavior is specified', async () => {
     // given
     const url = 'http://localhost:ttt';
 
@@ -489,10 +514,32 @@ describe('Test esi-document', () => {
 </div>`;
 
     // when
-    const result = await ProcessHtml(html);
+    await expect(ProcessHtml(html)).rejects.toThrow('Couldn\'t get requested url: ' + url);
 
-    // then
-    expect(result).toMatch('\n<div>\n    <!--esi:include without content-->');
     expect(requestSpy).toHaveBeenNthCalledWith(1, 'http://localhost:ttt', { responseType: 'text' });
+  });
+
+  test('Esi:include onerror continue should remove a failed include', async () => {
+    const url = 'http://www.continue-error.se';
+    nock(url).get('/').reply(500);
+
+    await expect(ProcessHtml(`<esi:include src="${url}" onerror="continue" />`)).resolves.toBe('');
+  });
+
+  test('Esi:include onerror continue should remove the include if both src and alt fail', async () => {
+    const url = 'http://www.continue-src-error.se';
+    const altUrl = 'http://www.continue-alt-error.se';
+    nock(url).get('/').reply(500);
+    nock(altUrl).get('/').reply(500);
+
+    await expect(ProcessHtml(`<esi:include src="${url}" alt="${altUrl}" onerror="continue" />`)).resolves.toBe('');
+    expect(requestSpy).toHaveBeenCalledTimes(2);
+  });
+
+  test('Esi:include should preserve a successful empty fragment', async () => {
+    const url = 'http://www.empty-fragment.se';
+    nock(url).get('/').reply(200, '');
+
+    await expect(ProcessHtml(`<esi:include src="${url}" />`)).resolves.toBe('');
   });
 });

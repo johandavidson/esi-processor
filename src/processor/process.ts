@@ -1,4 +1,4 @@
-import { DomElement, isTagNode } from '../common/dom';
+import { DomElement, getEsiTagName, isTagNode } from '../common/dom';
 import { ProcessEsiRemove } from './processEsiRemove';
 import { ProcessOther } from './processOther';
 import { ProcessEsiRenderWithoutProcessing } from './processEsiRemoveWithoutProcessing';
@@ -129,20 +129,20 @@ const _process = async (element: DomElement, options?: EsiProcessorOptions, requ
         return await ProcessOther(element, options, request);
     }
 
-    switch (element.name) {
-        case 'esi:include':
+    switch (getEsiTagName(element)) {
+        case 'include':
             return await ProcessEsiInclude(element, options, request);
-        case 'esi:comment':
+        case 'comment':
             return ProcessEsiComment(element);
-        case 'esi:remove':
+        case 'remove':
             return ProcessEsiRemove(element);
-        case 'esi:rwp':
+        case 'rwp':
             return await ProcessEsiRenderWithoutProcessing(element, options, request);
-        case 'esi:choose':
+        case 'choose':
             return await ProcessEsiChoose(element, options, request);
-        case 'esi:try':
+        case 'try':
             return await ProcessEsiTry(element, options, request);
-        case 'esi:vars':
+        case 'vars':
             return await ProcessEsiVars(element, options, request);
         default:
             return await ProcessOther(element, options, request);

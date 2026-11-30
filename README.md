@@ -45,4 +45,7 @@ Optional max concurrency for `ParallelProcessing`. Defaults to unlimited sibling
 - `esi:vars` resolves variables recursively in descendant text nodes and attributes inside the `esi:vars` block.
 - Outside `esi:vars`, variables are only resolved in the attributes of ESI tags (e.g. `esi:include src`).
 - ESI tags nested inside `esi:vars` are processed after variable substitution.
+- ESI elements declared in the `http://www.edge-delivery.org/esi/1.0` namespace are recognized regardless of their prefix. The conventional `esi:` prefix is also accepted when undeclared.
 - Supported variables are `HTTP_ACCEPT_LANGUAGE`, `HTTP_COOKIE`, `HTTP_HOST`, `HTTP_REFERER`, `HTTP_USER_AGENT` and `QUERY_STRING`. Any other `$(...)` text, such as jQuery's `$(document)`, is left untouched.
+- `HTTP_USER_AGENT` supports the `browser`, `version` and `os` substructures. Supported variables accept ESI `|default` values when their value is empty.
+- `esi:comment` and `esi:remove` are omitted from processed output. Failed includes try `alt` when provided; without a successful `alt`, they throw unless `onerror="continue"` is set.

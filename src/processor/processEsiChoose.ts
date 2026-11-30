@@ -1,4 +1,4 @@
-import { createCommentNode, DomElement, getChildNodes, isTagNode } from '../common/dom';
+import { createCommentNode, DomElement, getChildNodes, getEsiTagName, isTagNode } from '../common/dom';
 import { Process } from './process';
 import { EsiProcessorOptions } from '../common/types';
 import { Request } from 'express';
@@ -9,9 +9,16 @@ export const ProcessEsiChoose = async (chooseElement: DomElement, options?: EsiP
         return [createCommentNode('esi:choose')];
     }
 
-    const contentElement = findMatchingChooseChild(getChildNodes(chooseElement), req);
+    const children = getChildNodes(chooseElement);
+    const whenElements = children.filter((element) => getEsiTagName(element) === 'when');
+    const otherwiseElements = children.filter((element) => getEsiTagName(element) === 'otherwise');
+    if (whenElements.length === 0 || otherwiseElements.length > 1) {
+        return [];
+    }
+
+    const contentElement = findMatchingChooseChild(children, req);
     if (!contentElement) {
-        return [createCommentNode('esi:choose without match')];
+        return [];
     }
 
     return await Process(options, req, ...getChildNodes(contentElement));
@@ -19,16 +26,16 @@ export const ProcessEsiChoose = async (chooseElement: DomElement, options?: EsiP
 
 const findMatchingChooseChild = (children: DomElement[], req?: Request): DomElement | undefined => {
     return children.find((element) => resolveWhenContent(element, req) !== undefined) ||
-        children.find((element) => isTagNode(element) && element.name === 'esi:otherwise');
+        children.find((element) => getEsiTagName(element) === 'otherwise');
 };
 
 const resolveWhenContent = (whenElement: DomElement, req?: Request): DomElement[] | undefined => {
-    if (!isTagNode(whenElement) || whenElement.name !== 'esi:when') {
+    if (!isTagNode(whenElement) || getEsiTagName(whenElement) !== 'when') {
         return undefined;
     }
 
     const testExpression = whenElement.attribs ? whenElement.attribs.test : undefined;
-    if (!testExpression) {
+    if (testExpression === undefined) {
         return undefined;
     }
 
@@ -46,9 +53,19 @@ const evaluateExpression = (expression: string, req?: Request): boolean => {
         return orSegments.some((segment) => evaluateExpression(segment, req));
     }
 
+    const singleOrSegments = splitByOperator(trimmed, '|');
+    if (singleOrSegments.length > 1) {
+        return singleOrSegments.some((segment) => evaluateExpression(segment, req));
+    }
+
     const andSegments = splitByOperator(trimmed, '&&');
     if (andSegments.length > 1) {
         return andSegments.every((segment) => evaluateExpression(segment, req));
+    }
+
+    const singleAndSegments = splitByOperator(trimmed, '&');
+    if (singleAndSegments.length > 1) {
+        return singleAndSegments.every((segment) => evaluateExpression(segment, req));
     }
 
     if (trimmed[0] === '!') {
@@ -66,27 +83,30 @@ const evaluateComparison = (expression: string, req?: Request): boolean => {
         if (parts.length === 2) {
             const left = parseLiteral(parts[0], req);
             const right = parseLiteral(parts[1], req);
-            if (left === undefined || right === undefined) {
+            if (left === undefined || right === undefined || left === '' || right === '') {
                 return false;
             }
 
+            const bothNumbers = typeof left === 'number' && typeof right === 'number';
+            const leftComparable = bothNumbers ? left : String(left);
+            const rightComparable = bothNumbers ? right : String(right);
             switch (comparator) {
                 case '===':
                     return left === right;
                 case '!==':
                     return left !== right;
                 case '==':
-                    return left == right; // tslint:disable-line:triple-equals
+                    return leftComparable === rightComparable;
                 case '!=':
-                    return left != right; // tslint:disable-line:triple-equals
+                    return leftComparable !== rightComparable;
                 case '>':
-                    return left > right;
+                    return leftComparable > rightComparable;
                 case '>=':
-                    return left >= right;
+                    return leftComparable >= rightComparable;
                 case '<':
-                    return left < right;
+                    return leftComparable < rightComparable;
                 case '<=':
-                    return left <= right;
+                    return leftComparable <= rightComparable;
             }
         }
     }

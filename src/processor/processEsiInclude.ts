@@ -1,6 +1,6 @@
 import axios from 'axios';
 import urljoin from 'url-join';
-import { createCommentNode, createTextNode, DomElement, isTagNode } from '../common/dom';
+import { createTextNode, DomElement, isTagNode } from '../common/dom';
 import { EsiFile, EsiProcessorOptions, HttpRequestOptions } from '../common/types';
 import { Process } from './process';
 import { ParseHtml } from './parseHtml';
@@ -17,32 +17,37 @@ const isAbsoluteHttpUrl = (url: string): boolean => {
 
 export const ProcessEsiInclude = async (esiElement: DomElement, options?: EsiProcessorOptions, req?: Request): Promise<DomElement[]> => {
     if (!isTagNode(esiElement)) {
-        return [createCommentNode('esi:include without content')];
+        throw new Error('Invalid esi:include element.');
     }
 
     const attribs = esiElement.attribs || {};
-    let content = await _processUrl(attribs.src, options, req);
-    if (!content && attribs.alt) {
+    let content: DomElement[] | undefined;
+    let failedUrl: string | undefined;
+    for (const url of [attribs.src, attribs.alt]) {
+        if (!url) {
+            continue;
+        }
         try {
-            content = await _processUrl(attribs.alt, options, req);
-        } catch {
-            if (!attribs.onerror && attribs.src) {
-                throw new Error('Couldn\'t get requested url: ' + attribs.src);
-            } else if (!attribs.onerror) {
-                throw new Error('Couldn\'t get requested url.');
-            } else if (attribs.onerror && attribs.onerror.toLowerCase() === 'continue') {
-                return [createCommentNode('esi:include continued on error')];
+            content = await _processUrl(url, options, req);
+            if (content !== undefined) {
+                return content;
             }
+        } catch (error) {
+            failedUrl = url;
         }
     }
 
-    if (content && content.length > 0) {
-        return content;
+    if (attribs.onerror && attribs.onerror.toLowerCase() === 'continue') {
+        return [];
     }
-    return [createCommentNode('esi:include without content')];
+
+    const message = failedUrl
+        ? 'Couldn\'t get requested url: ' + failedUrl
+        : 'Couldn\'t get requested url.';
+    throw new Error(message);
 };
 
-const _processUrl = async (url: string, options?: EsiProcessorOptions, req?: Request): Promise<DomElement[] | undefined> => {
+const _processUrl = async (url: string | undefined, options?: EsiProcessorOptions, req?: Request): Promise<DomElement[] | undefined> => {
     if (!url || url === '') {
         return undefined;
     }
@@ -53,16 +58,11 @@ const _processUrl = async (url: string, options?: EsiProcessorOptions, req?: Req
     if (options && options.Headers) {
         requestOptions['headers'] = options.Headers;
     }
-    try {
-        const file: EsiFile = await _request(url, requestOptions);
-        if (_isJsonContentType(file.contentType)) {
-            return await Process(options, req, createTextNode(file.data));
-        }
-        return await Process(options, req, ...await ParseHtml(file.data));
-    } catch (e) {
-        console.error('Esi-document:ProcessUrl: ' + (e instanceof Error ? e.message : String(e)), 'Url:' + url);
-        return undefined;
+    const file: EsiFile = await _request(url, requestOptions);
+    if (_isJsonContentType(file.contentType)) {
+        return await Process(options, req, createTextNode(file.data));
     }
+    return await Process(options, req, ...await ParseHtml(file.data));
 };
 
 const _isJsonContentType = (contentType: string): boolean => {

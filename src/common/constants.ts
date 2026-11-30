@@ -13,7 +13,7 @@ export const ESIVARIABLES = {
         if (!language) {
             return false;
         }
-        return header.includes(language);
+        return header.split(',').some((entry) => entry.split(';')[0].trim().toLowerCase() === language.toLowerCase());
     },
     HTTP_COOKIE: (req: Request, cookie?: string) => {
         const header = req.header('cookie') || '';
@@ -28,8 +28,38 @@ export const ESIVARIABLES = {
             .replace(new RegExp(`(?:(?:^|.*;\\s*)${safeCookieName}\\s*\\=\\s*([^;]*).*$)|^.*$`), '$1');
     },
     HTTP_HOST: (req: Request) => req.header('host') || '',
-    HTTP_REFERER: (req: Request) => req.header('referrer') || '',
-    HTTP_USER_AGENT: (req: Request) => req.header('user-agent') || '',
+    HTTP_REFERER: (req: Request) => req.header('referer') || '',
+    HTTP_USER_AGENT: (req: Request, attribute?: string) => {
+        const userAgent = req.header('user-agent') || '';
+        if (attribute === undefined) {
+            return userAgent;
+        }
+
+        const normalizedAttribute = attribute.toLowerCase();
+        if (normalizedAttribute === 'browser') {
+            if (/MSIE|Trident/i.test(userAgent)) {
+                return 'MSIE';
+            }
+            return /Mozilla|Firefox|Chrome|Safari/i.test(userAgent) ? 'MOZILLA' : 'OTHER';
+        }
+        if (normalizedAttribute === 'version') {
+            const version = userAgent.match(/(?:MSIE |rv:|Firefox\/|Chrome\/|Version\/)([\d.]+)/i);
+            return version ? version[1] : '';
+        }
+        if (normalizedAttribute === 'os') {
+            if (/Windows|Win(9|NT)/i.test(userAgent)) {
+                return 'WIN';
+            }
+            if (/Macintosh|Mac OS/i.test(userAgent)) {
+                return 'MAC';
+            }
+            if (/Linux|X11|Unix/i.test(userAgent)) {
+                return 'UNIX';
+            }
+            return 'OTHER';
+        }
+        return '';
+    },
     QUERY_STRING: (req: Request, query?: string) => {
         if (query !== undefined) {
             return query ? req.query[query] : '';

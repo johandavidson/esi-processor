@@ -1,4 +1,4 @@
-import { DomElement, isDataNode, isTagNode } from './dom';
+import { DomElement, getEsiTagName, isDataNode, isTagNode } from './dom';
 import { Request } from 'express';
 import { ESIVARIABLES } from './constants';
 
@@ -12,25 +12,30 @@ const esivarstart = '$(';
  * whether to keep the token (e.g. `$(document)` in inline scripts) or drop it.
  */
 const resolveVariable = (token: string, req?: Request): string | undefined => {
-    const normalizedToken = token.replace(/[$()]/gm, '');
-    const matches = normalizedToken.match(esivarskeyregex);
-    const varkey = matches ? matches[0].replace(/[{}]/gm, '') : undefined;
-    const varname = matches ? normalizedToken.replace(esivarskeyregex, '') : normalizedToken;
+    const body = token.slice(2, -1);
+    const defaultSeparator = body.indexOf('|');
+    const variable = (defaultSeparator === -1 ? body : body.slice(0, defaultSeparator)).trim();
+    const defaultValue = defaultSeparator === -1 ? undefined : body.slice(defaultSeparator + 1).trim();
+    const matches = variable.match(esivarskeyregex);
+    const varkey = matches ? matches[0].slice(1, -1) : undefined;
+    const varname = (matches ? variable.replace(esivarskeyregex, '') : variable).trim();
     if (!Object.prototype.hasOwnProperty.call(ESIVARIABLES, varname)) {
         return undefined;
     }
-    if (!req) {
-        return '';
-    }
     let value: unknown;
     try {
-        value = ESIVARIABLES[varname](req, varkey);
+        value = req ? ESIVARIABLES[varname](req, varkey) : '';
     } catch (error) {
         console.error('ESI variable resolution failed: ' + (error instanceof Error ? error.message : String(error)));
         return '';
     }
     if (value === undefined || value === null) {
-        return '';
+        value = '';
+    }
+    if (value === '' && defaultValue !== undefined) {
+        return defaultValue[0] === '\'' && defaultValue[defaultValue.length - 1] === '\''
+            ? defaultValue.slice(1, -1)
+            : defaultValue;
     }
     return String(value);
 };
@@ -53,7 +58,7 @@ export const substituteVariables = (value: string, req?: Request, dropUnknown = 
 };
 
 export const isEsiTag = (element: DomElement): boolean => {
-    return isTagNode(element) && element.name.startsWith('esi:');
+    return getEsiTagName(element) !== undefined;
 };
 
 export const ParseVars = (element: DomElement, request?: Request): DomElement => {

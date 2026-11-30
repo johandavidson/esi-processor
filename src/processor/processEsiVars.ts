@@ -1,4 +1,4 @@
-import { DomElement, getChildNodes, isTagNode } from '../common/dom';
+import { DomElement, getChildNodes, getEsiTagName } from '../common/dom';
 import { EsiProcessorOptions } from '../common/types';
 import { Request } from 'express';
 import { isEsiTag, ParseVars } from '../common/parseVars';
@@ -12,7 +12,7 @@ export const ProcessEsiVars = async (element: DomElement, options?: EsiProcessor
 
 const parseVarsRecursively = (element: DomElement, request?: Request): void => {
     // A nested esi:vars substitutes its own content when it is processed.
-    if (isTagNode(element) && element.name === 'esi:vars') {
+    if (getEsiTagName(element) === 'vars') {
         return;
     }
     // Leave ESI tag attributes alone. Tags handled by Process (esi:include etc.) substitute

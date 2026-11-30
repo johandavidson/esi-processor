@@ -108,7 +108,7 @@ describe('Test app', () => {
         }, req);
 
         // then
-        expect(processed).toEqual('\n<p>included</p><p>also included</p>\n{"test": true}\n<p>query included</p>\n<!--esi:choose-->\n<!--esi:comment-->\n<!--esi:remove-->\n\n<p>Hello, test!</p>\n\n\n  <img src="http://www.example.com/gif/hello.gif">\n');
+        expect(processed).toEqual('\n<p>included</p><p>also included</p>\n{"test": true}\n<p>query included</p>\n<!--esi:choose-->\n\n\n\n<p>Hello, test!</p>\n\n\n  <img src="http://www.example.com/gif/hello.gif">\n');
         expect(requestSpy).toBeCalledTimes(3);
         expect(requestSpy).toHaveBeenNthCalledWith(1, 'http://testinclude.com', {
             'headers': { 'X-Custom-Header': 'x-custom-value' },
@@ -162,7 +162,7 @@ describe('Test app', () => {
             method: 'GET',
             headers: {
                 Host: 'www.test.se',
-                Referrer: 'https://example.com',
+                Referer: 'https://example.com',
                 'User-Agent': 'esi-test-agent'
             }
         });
@@ -243,6 +243,37 @@ describe('Test app', () => {
         // then
         expect(processed).toContain('<p>included</p>');
         expect(processed).not.toContain('<p>fallback</p>');
+    });
+
+    test('Esi:choose should support ESI logical operators', async () => {
+        const html = `
+<esi:choose>
+  <esi:when test="(1==1)&(2==2)|(3==4)">
+    <p>included</p>
+  </esi:when>
+  <esi:otherwise><p>fallback</p></esi:otherwise>
+</esi:choose>`;
+
+        const processed = await ESI(html);
+
+        expect(processed).toContain('<p>included</p>');
+        expect(processed).not.toContain('<p>fallback</p>');
+    });
+
+    test('HTTP_ACCEPT_LANGUAGE substructure matches complete list entries', async () => {
+        const req = httpMocks.createRequest({
+            method: 'GET',
+            headers: { 'Accept-Language': 'en-gb, sv;q=0.8' }
+        });
+        const html = `<esi:choose>
+<esi:when test="$(HTTP_ACCEPT_LANGUAGE{en})"><p>matched</p></esi:when>
+<esi:otherwise><p>not matched</p></esi:otherwise>
+</esi:choose>`;
+
+        const processed = await ESI(html, undefined, req);
+
+        expect(processed).toContain('<p>not matched</p>');
+        expect(processed).not.toContain('<p>matched</p>');
     });
 
     test('Esi:choose should preserve numeric semantics for interpolated variables', async () => {
@@ -394,7 +425,7 @@ describe('Test app', () => {
 
         // then
         expect(processed).toContain('$(constructor)');
-        expect(processed).toContain('<p>included</p>');
+        expect(processed).not.toContain('<p>included</p>');
     });
 
     test('Esi tags nested in esi:vars should be processed', async () => {
@@ -419,7 +450,7 @@ describe('Test app', () => {
 
         // then
         expect(n.isDone()).toBeTruthy();
-        expect(processed).toEqual('<p>included</p><span>www.test.se</span><!--esi:remove-->');
+        expect(processed).toEqual('<p>included</p><span>www.test.se</span>');
     });
 
     test('Esi tag attributes inside esi:vars should only be substituted once', async () => {
@@ -513,7 +544,20 @@ describe('Test app', () => {
         const html = '<esi:vars>$(HTTP_COOKIE{})|$(QUERY_STRING{})|$(HTTP_ACCEPT_LANGUAGE{})</esi:vars>'
             + '<esi:choose><esi:when test="\'$(HTTP_COOKIE{})\'==\'\'">safe</esi:when></esi:choose>';
 
-        expect(await ESI(html, undefined, req)).toEqual('||falsesafe');
+        expect(await ESI(html, undefined, req)).toEqual('||false');
+    });
+
+    test('Variable defaults and User-Agent substructures follow ESI syntax', async () => {
+        const req = httpMocks.createRequest({
+            method: 'GET',
+            headers: {
+                'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36'
+            }
+        });
+        const html = '<esi:vars>$(HTTP_COOKIE{id}|default)|$(HTTP_COOKIE{name}|\'new user\')'
+            + '|$(HTTP_USER_AGENT{browser})|$(HTTP_USER_AGENT{version})|$(HTTP_USER_AGENT{os})</esi:vars>';
+
+        expect(await ESI(html, undefined, req)).toEqual('default|new user|MOZILLA|120.0.0.0|WIN');
     });
 
     test('Vars without a key should be empty when the value is missing', async () => {
