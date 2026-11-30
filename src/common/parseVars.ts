@@ -2,7 +2,7 @@ import { DomElement, isDataNode, isTagNode } from './dom';
 import { Request } from 'express';
 import { ESIVARIABLES } from './constants';
 
-const esivarregex = /\$\([^)]*\)/gm;
+const esivarregex = /\$\((?:(?!\$\()[^)])*\)/gm;
 const esivarskeyregex = /\{[^}]*\}/m;
 const esivarstart = '$(';
 

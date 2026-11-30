@@ -356,6 +356,17 @@ describe('Test app', () => {
         expect(processed).toEqual(`${script}<a onclick="$(this).hide()">x</a><p>Price $(5)</p>${script}www.test.se`);
     });
 
+    test('Vars should resolve supported variables inside jQuery expressions', async () => {
+        const req = httpMocks.createRequest({
+            method: 'GET',
+            headers: { Host: 'www.test.se' }
+        });
+        const html = '<esi:vars><script>var x = $("$(HTTP_HOST)"); $(document).find("$(HTTP_HOST)"); $(unknown);</script></esi:vars>';
+
+        expect(await ESI(html, undefined, req))
+            .toEqual('<script>var x = $("www.test.se"); $(document).find("www.test.se"); $(unknown);</script>');
+    });
+
     test('Unknown variables should be left untouched without a request', async () => {
         // given
         const html = '<script>$(document).ready(function () {});</script>';
