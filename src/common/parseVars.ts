@@ -24,7 +24,7 @@ const resolveVariable = (token: string, req?: Request): string | undefined => {
     }
     let value: unknown;
     try {
-        value = ESIVARIABLES[varname](req, varkey || undefined);
+        value = ESIVARIABLES[varname](req, varkey);
     } catch (error) {
         console.error('ESI variable resolution failed: ' + (error instanceof Error ? error.message : String(error)));
         return '';

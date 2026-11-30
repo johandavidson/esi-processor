@@ -501,6 +501,21 @@ describe('Test app', () => {
         expect(processed).toEqual('sv,en;q=0.8|a=1; b=2|a=1&b=2');
     });
 
+    test('Empty variable keys should not resolve to unkeyed values', async () => {
+        const req = httpMocks.createRequest({
+            method: 'GET',
+            url: '/page?a=1',
+            headers: {
+                'Accept-Language': 'sv,en',
+                Cookie: 'session=secret; lang=en'
+            }
+        });
+        const html = '<esi:vars>$(HTTP_COOKIE{})|$(QUERY_STRING{})|$(HTTP_ACCEPT_LANGUAGE{})</esi:vars>'
+            + '<esi:choose><esi:when test="\'$(HTTP_COOKIE{})\'==\'\'">safe</esi:when></esi:choose>';
+
+        expect(await ESI(html, undefined, req)).toEqual('||falsesafe');
+    });
+
     test('Vars without a key should be empty when the value is missing', async () => {
         // given
         const req = httpMocks.createRequest({ method: 'GET', url: '/page' });
