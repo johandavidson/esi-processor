@@ -1,19 +1,10 @@
 import axios from 'axios';
-import urljoin from 'url-join';
 import { createTextNode, DomElement, isTagNode } from '../common/dom';
 import { EsiFile, EsiProcessorOptions, HttpRequestOptions } from '../common/types';
-import { Process } from './process';
+import { ProcessWithVarsScope } from './process';
 import { ParseHtml } from './parseHtml';
 import { Request } from 'express';
-
-const isAbsoluteHttpUrl = (url: string): boolean => {
-    try {
-        const parsed = new URL(url);
-        return parsed.protocol === 'http:' || parsed.protocol === 'https:';
-    } catch {
-        return false;
-    }
-};
+import { EsiIncludeError } from './esiIncludeError';
 
 export const ProcessEsiInclude = async (esiElement: DomElement, options?: EsiProcessorOptions, req?: Request): Promise<DomElement[]> => {
     if (!isTagNode(esiElement)) {
@@ -21,48 +12,47 @@ export const ProcessEsiInclude = async (esiElement: DomElement, options?: EsiPro
     }
 
     const attribs = esiElement.attribs || {};
-    let content: DomElement[] | undefined;
-    let failedUrl: string | undefined;
+    let lastError: Error | undefined;
+    let failedUrl = '';
     for (const url of [attribs.src, attribs.alt]) {
         if (!url) {
             continue;
         }
+        let resolvedUrl = url;
+        let file: EsiFile;
         try {
-            content = await _processUrl(url, options, req);
-            if (content !== undefined) {
-                return content;
+            if (!/^https?:\/\//i.test(url)) {
+                resolvedUrl = options && options.BaseUrl ? new URL(url, options.BaseUrl).href : new URL(url).href;
             }
+            const requestOptions: HttpRequestOptions = {};
+            if (options && options.Headers) {
+                requestOptions.headers = options.Headers;
+            }
+            file = await _request(resolvedUrl, requestOptions);
         } catch (error) {
-            failedUrl = url;
+            failedUrl = resolvedUrl;
+            lastError = error instanceof Error ? error : new Error(String(error));
+            continue;
         }
+
+        const fragmentOptions = { ...options, BaseUrl: resolvedUrl };
+        if (_isJsonContentType(file.contentType)) {
+            return await ProcessWithVarsScope(false, fragmentOptions, req, createTextNode(file.data));
+        }
+        return await ProcessWithVarsScope(false, fragmentOptions, req, ...await ParseHtml(file.data, fragmentOptions));
     }
 
     if (attribs.onerror && attribs.onerror.toLowerCase() === 'continue') {
         return [];
     }
 
-    const message = failedUrl
+    let message = failedUrl
         ? 'Couldn\'t get requested url: ' + failedUrl
         : 'Couldn\'t get requested url.';
-    throw new Error(message);
-};
-
-const _processUrl = async (url: string | undefined, options?: EsiProcessorOptions, req?: Request): Promise<DomElement[] | undefined> => {
-    if (!url || url === '') {
-        return undefined;
+    if (lastError) {
+        message += ' (' + lastError.message + ')';
     }
-    if (options && options.BaseUrl && !isAbsoluteHttpUrl(url)) {
-        url = urljoin(options.BaseUrl, url);
-    }
-    const requestOptions: HttpRequestOptions = {};
-    if (options && options.Headers) {
-        requestOptions['headers'] = options.Headers;
-    }
-    const file: EsiFile = await _request(url, requestOptions);
-    if (_isJsonContentType(file.contentType)) {
-        return await Process(options, req, createTextNode(file.data));
-    }
-    return await Process(options, req, ...await ParseHtml(file.data));
+    throw new EsiIncludeError(message);
 };
 
 const _isJsonContentType = (contentType: string): boolean => {

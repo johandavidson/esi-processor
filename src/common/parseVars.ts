@@ -2,7 +2,7 @@ import { DomElement, getEsiTagName, isDataNode, isTagNode } from './dom';
 import { Request } from 'express';
 import { ESIVARIABLES } from './constants';
 
-const esivarregex = /\$\((?:(?!\$\()[^)])*\)/gm;
+const esivarregex = /\$\((?:(?!\$\()(?:\{[^}]*\}|[^)'{]|'[^']*'))*\)/gm;
 const esivarskeyregex = /\{[^}]*\}/m;
 const esivarstart = '$(';
 
@@ -13,22 +13,28 @@ const esivarstart = '$(';
  */
 const resolveVariable = (token: string, req?: Request): string | undefined => {
     const body = token.slice(2, -1);
-    const defaultSeparator = body.indexOf('|');
+    let defaultSeparator = -1;
+    let inKey = false;
+    for (let i = 0; i < body.length; i++) {
+        if (body[i] === '{') {
+            inKey = true;
+        } else if (body[i] === '}') {
+            inKey = false;
+        } else if (body[i] === '|' && !inKey) {
+            defaultSeparator = i;
+            break;
+        }
+    }
     const variable = (defaultSeparator === -1 ? body : body.slice(0, defaultSeparator)).trim();
     const defaultValue = defaultSeparator === -1 ? undefined : body.slice(defaultSeparator + 1).trim();
     const matches = variable.match(esivarskeyregex);
     const varkey = matches ? matches[0].slice(1, -1) : undefined;
     const varname = (matches ? variable.replace(esivarskeyregex, '') : variable).trim();
-    if (!Object.prototype.hasOwnProperty.call(ESIVARIABLES, varname)) {
+    const supported = Object.prototype.hasOwnProperty.call(ESIVARIABLES, varname);
+    if (!supported && !/^[A-Z_][A-Z0-9_]*$/.test(varname)) {
         return undefined;
     }
-    let value: unknown;
-    try {
-        value = req ? ESIVARIABLES[varname](req, varkey) : '';
-    } catch (error) {
-        console.error('ESI variable resolution failed: ' + (error instanceof Error ? error.message : String(error)));
-        return '';
-    }
+    let value: unknown = supported && req ? ESIVARIABLES[varname](req, varkey) : '';
     if (value === undefined || value === null) {
         value = '';
     }

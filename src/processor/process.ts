@@ -11,6 +11,8 @@ import { Request } from 'express';
 import { isEsiTag, ParseVars } from '../common/parseVars';
 import { ProcessEsiTry } from './processEsiTry';
 import { AsyncLocalStorage } from 'async_hooks';
+import { decodeEsiAttribute, ParseHtml } from './parseHtml';
+import { isComment } from 'domhandler';
 
 interface ProcessContext {
     maxConcurrency: number;
@@ -21,6 +23,7 @@ interface ProcessContext {
 interface ProcessExecutionState {
     context: ProcessContext;
     insideWorker: boolean;
+    insideVars: boolean;
 }
 
 const processStateStorage = new AsyncLocalStorage<ProcessExecutionState>();
@@ -33,12 +36,24 @@ export const Process = async (options?: EsiProcessorOptions, request?: Request, 
             activeWorkers: 0,
             queue: []
         };
-        return await processStateStorage.run({ context: rootContext, insideWorker: false }, async () => {
+        return await processStateStorage.run({ context: rootContext, insideWorker: false, insideVars: false }, async () => {
             return await processElements(elements, options, request);
         });
     }
 
     return await processElements(elements, options, request);
+};
+
+export const ProcessWithVarsScope = async (
+    insideVars: boolean, options?: EsiProcessorOptions, request?: Request, ...elements: DomElement[]
+): Promise<DomElement[]> => {
+    const state = processStateStorage.getStore();
+    if (!state) {
+        throw new Error('ESI variable scope requires an active processing context.');
+    }
+    return await processStateStorage.run({ ...state, insideVars }, async () => {
+        return await processElements(elements, options, request);
+    });
 };
 
 const resolveMaxConcurrency = (options?: EsiProcessorOptions): number => {
@@ -59,7 +74,7 @@ const processElements = async (elements: DomElement[], options?: EsiProcessorOpt
     if (shouldParallelize && processState) {
         const tasks = elements.map(async (currentElement) => {
             return await runWithLimiter(processState.context, async () => {
-                return await processStateStorage.run({ context: processState.context, insideWorker: true }, async () => {
+                return await processStateStorage.run({ ...processState, insideWorker: true }, async () => {
                     if (options.Verbose) {
                         console.log('Process: Processing ' + (isTagNode(currentElement) ? currentElement.name : currentElement.type));
                     }
@@ -121,15 +136,28 @@ const releaseWorkerSlot = (context: ProcessContext): void => {
 };
 
 const _process = async (element: DomElement, options?: EsiProcessorOptions, request?: Request): Promise<DomElement[]> => {
-    // Outside esi:vars, variables are only substituted in ESI tag attributes (e.g. esi:include src).
-    if (isEsiTag(element)) {
+    if (isComment(element) && element.data.startsWith('esi')) {
+        const content = await ParseHtml(element.data.slice(3), options);
+        content.forEach((child) => {
+            child.parent = element.parent;
+        });
+        return await Process(options, request, ...content);
+    }
+
+    const esiTagName = getEsiTagName(element);
+    if (esiTagName === 'include' && isTagNode(element)) {
+        for (const name of Object.keys(element.attribs)) {
+            element.attribs[name] = decodeEsiAttribute(element.attribs[name], options);
+        }
+        element = ParseVars(element, request);
+    } else if (!isEsiTag(element) && processStateStorage.getStore()?.insideVars) {
         element = ParseVars(element, request);
     }
     if (!isTagNode(element)) {
         return await ProcessOther(element, options, request);
     }
 
-    switch (getEsiTagName(element)) {
+    switch (esiTagName) {
         case 'include':
             return await ProcessEsiInclude(element, options, request);
         case 'comment':

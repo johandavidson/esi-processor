@@ -27,26 +27,29 @@ export const ESIVARIABLES = {
         return header
             .replace(new RegExp(`(?:(?:^|.*;\\s*)${safeCookieName}\\s*\\=\\s*([^;]*).*$)|^.*$`), '$1');
     },
-    HTTP_HOST: (req: Request) => req.header('host') || '',
-    HTTP_REFERER: (req: Request) => req.header('referer') || '',
+    HTTP_HOST: (req: Request, key?: string) => key === undefined ? req.header('host') || '' : '',
+    HTTP_REFERER: (req: Request, key?: string) => key === undefined ? req.header('referer') || '' : '',
     HTTP_USER_AGENT: (req: Request, attribute?: string) => {
         const userAgent = req.header('user-agent') || '';
         if (attribute === undefined) {
             return userAgent;
         }
+        if (!userAgent) {
+            return '';
+        }
 
-        const normalizedAttribute = attribute.toLowerCase();
-        if (normalizedAttribute === 'browser') {
+        if (attribute === 'browser') {
             if (/MSIE|Trident/i.test(userAgent)) {
                 return 'MSIE';
             }
             return /Mozilla|Firefox|Chrome|Safari/i.test(userAgent) ? 'MOZILLA' : 'OTHER';
         }
-        if (normalizedAttribute === 'version') {
-            const version = userAgent.match(/(?:MSIE |rv:|Firefox\/|Chrome\/|Version\/)([\d.]+)/i);
+        if (attribute === 'version') {
+            const version = userAgent.match(/(?:MSIE |rv:|Firefox\/|Chrome\/|Version\/)([\d.]+)/i)
+                || userAgent.match(/Mozilla\/([\d.]+)/i);
             return version ? version[1] : '';
         }
-        if (normalizedAttribute === 'os') {
+        if (attribute === 'os') {
             if (/Windows|Win(9|NT)/i.test(userAgent)) {
                 return 'WIN';
             }
@@ -62,7 +65,7 @@ export const ESIVARIABLES = {
     },
     QUERY_STRING: (req: Request, query?: string) => {
         if (query !== undefined) {
-            return query ? req.query[query] : '';
+            return query && Object.prototype.hasOwnProperty.call(req.query, query) ? req.query[query] : '';
         }
         const url = req.originalUrl || req.url || '';
         const queryStart = url.indexOf('?');

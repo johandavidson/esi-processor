@@ -3,6 +3,7 @@ import { Process } from './process';
 import { EsiProcessorOptions } from '../common/types';
 import { Request } from 'express';
 import { substituteVariables } from '../common/parseVars';
+import { decodeEsiAttribute } from './parseHtml';
 
 export const ProcessEsiChoose = async (chooseElement: DomElement, options?: EsiProcessorOptions, req?: Request): Promise<DomElement[]> => {
     if (options && options.IgnoreEsiChooseTags) {
@@ -16,7 +17,7 @@ export const ProcessEsiChoose = async (chooseElement: DomElement, options?: EsiP
         return [];
     }
 
-    const contentElement = findMatchingChooseChild(children, req);
+    const contentElement = findMatchingChooseChild(children, options, req);
     if (!contentElement) {
         return [];
     }
@@ -24,12 +25,12 @@ export const ProcessEsiChoose = async (chooseElement: DomElement, options?: EsiP
     return await Process(options, req, ...getChildNodes(contentElement));
 };
 
-const findMatchingChooseChild = (children: DomElement[], req?: Request): DomElement | undefined => {
-    return children.find((element) => resolveWhenContent(element, req) !== undefined) ||
+const findMatchingChooseChild = (children: DomElement[], options?: EsiProcessorOptions, req?: Request): DomElement | undefined => {
+    return children.find((element) => resolveWhenContent(element, options, req) !== undefined) ||
         children.find((element) => getEsiTagName(element) === 'otherwise');
 };
 
-const resolveWhenContent = (whenElement: DomElement, req?: Request): DomElement[] | undefined => {
+const resolveWhenContent = (whenElement: DomElement, options?: EsiProcessorOptions, req?: Request): DomElement[] | undefined => {
     if (!isTagNode(whenElement) || getEsiTagName(whenElement) !== 'when') {
         return undefined;
     }
@@ -39,7 +40,7 @@ const resolveWhenContent = (whenElement: DomElement, req?: Request): DomElement[
         return undefined;
     }
 
-    return evaluateExpression(testExpression, req) ? getChildNodes(whenElement) : undefined;
+    return evaluateExpression(decodeEsiAttribute(testExpression, options), req) ? getChildNodes(whenElement) : undefined;
 };
 
 const evaluateExpression = (expression: string, req?: Request): boolean => {
@@ -87,14 +88,17 @@ const evaluateComparison = (expression: string, req?: Request): boolean => {
                 return false;
             }
 
-            const bothNumbers = typeof left === 'number' && typeof right === 'number';
-            const leftComparable = bothNumbers ? left : String(left);
-            const rightComparable = bothNumbers ? right : String(right);
+            const leftText = String(left);
+            const rightText = String(right);
+            const numeric = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:e[+-]?\d+)?$/i;
+            const bothNumbers = numeric.test(leftText) && numeric.test(rightText);
+            const leftComparable = bothNumbers ? Number(leftText) : leftText;
+            const rightComparable = bothNumbers ? Number(rightText) : rightText;
             switch (comparator) {
                 case '===':
-                    return left === right;
+                    return bothNumbers ? leftComparable === rightComparable : left === right;
                 case '!==':
-                    return left !== right;
+                    return bothNumbers ? leftComparable !== rightComparable : left !== right;
                 case '==':
                     return leftComparable === rightComparable;
                 case '!=':
@@ -112,6 +116,10 @@ const evaluateComparison = (expression: string, req?: Request): boolean => {
     }
 
     const value = parseLiteral(expression, req);
+    if (typeof value === 'string' && expression.trim()[0] !== '\'' && expression.trim()[0] !== '"' &&
+        value.trim() !== '' && !isNaN(Number(value))) {
+        return Boolean(Number(value));
+    }
     return value !== undefined ? Boolean(value) : false;
 };
 
@@ -183,7 +191,7 @@ const parseLiteral = (value: string, req?: Request): string | number | boolean |
 
     const numberValue = Number(interpolatedValue);
     if (!isNaN(numberValue)) {
-        return numberValue;
+        return interpolatedValue;
     }
 
     return hasInterpolation ? interpolatedValue : undefined;
@@ -234,9 +242,6 @@ const hasBalancedOuterParentheses = (expression: string): boolean => {
 };
 
 const resolveInterpolatedVariables = (value: string, req?: Request): string => {
-    if (!req) {
-        return value;
-    }
     // Unknown tokens become '' so a test expression never compares against literal $(...) text.
     return substituteVariables(value, req, true);
 };
